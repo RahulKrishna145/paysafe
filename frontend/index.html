@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Fraud POC Console</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0c0f14;
+      --panel: #161b22;
+      --card: #1f2630;
+      --text: #e6edf3;
+      --muted: #8b9bb4;
+      --accent: #5fb4ff;
+      --error: #ff6b6b;
+      --success: #5af29c;
+    }
+    body {
+      margin: 0;
+      font-family: "Inter", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    header {
+      padding: 16px 20px;
+      background: var(--panel);
+      border-bottom: 1px solid #232b36;
+    }
+    h1 { margin: 0; font-size: 18px; }
+    .container { padding: 20px; display: grid; gap: 16px; }
+    .card {
+      background: var(--card);
+      border: 1px solid #232b36;
+      border-radius: 10px;
+      padding: 16px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.35);
+    }
+    .card h2 { margin-top: 0; font-size: 16px; }
+    label { display: block; margin-top: 10px; font-size: 13px; color: var(--muted); }
+    input, select {
+      width: 100%;
+      margin-top: 4px;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid #2f3a49;
+      background: #0f141b;
+      color: var(--text);
+      font-size: 14px;
+    }
+    button {
+      margin-top: 12px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: none;
+      background: var(--accent);
+      color: #0b1118;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:active { transform: translateY(1px); }
+    .result { margin-top: 10px; font-family: "SFMono-Regular", Consolas, monospace; font-size: 13px; white-space: pre-wrap; }
+    .subtitle { color: var(--muted); font-size: 12px; margin: 4px 0 0 0; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; background: #233042; color: var(--muted); }
+    .testcase { color: var(--muted); font-size: 12px; margin-top: 6px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Smart Transaction Categorization & Fraud Detection (POC)</h1>
+    <div class="subtitle">Mastercard Places + Fraud Engine | Dark Demo Console</div>
+  </header>
+
+  <div class="container">
+    <div class="grid">
+      <!-- Enrich -->
+      <div class="card">
+        <h2>Enrich (Mastercard Places)</h2>
+        <div class="subtitle">POST /transaction/enrich</div>
+        <label>Merchant Name</label>
+        <input id="enrich-merchant" value="Pizza Hut" />
+        <button onclick="enrich()">Call Enrich</button>
+        <div class="testcase">Test case: {"merchant_name":"Pizza Hut"}</div>
+        <div id="enrich-result" class="result"></div>
+      </div>
+
+      <!-- Fraud Check -->
+      <div class="card">
+        <h2>Fraud Check</h2>
+        <div class="subtitle">POST /fraud/check</div>
+        <label>Profile ID</label>
+        <input id="fraud-profile" value="p1" />
+        <label>Merchant Name</label>
+        <input id="fraud-merchant" value="Pizza Hut" />
+        <label>Amount</label>
+        <input id="fraud-amount" type="number" value="450" />
+        <label>Timestamp (ISO)</label>
+        <input id="fraud-ts" value="2025-12-11T10:00:00Z" />
+        <button onclick="fraudCheck()">Check Fraud</button>
+        <div class="testcase">Test case: {"profile_id":"p1","merchant_name":"Pizza Hut","amount":450,"timestamp":"2025-12-11T10:00:00Z"}</div>
+        <div id="fraud-result" class="result"></div>
+      </div>
+    </div>
+
+    <div class="grid">
+      <!-- Transaction Initiate -->
+      <div class="card">
+        <h2>Initiate Transaction</h2>
+        <div class="subtitle">POST /transaction/initiate</div>
+        <label>Account ID</label>
+        <input id="init-acct" value="acct001" />
+        <label>Profile ID</label>
+        <input id="init-prof" value="p1" />
+        <label>Merchant Name</label>
+        <input id="init-merchant" value="Pizza Hut" />
+        <label>Amount</label>
+        <input id="init-amount" type="number" value="350" />
+        <label>Latitude</label>
+        <input id="init-lat" type="number" value="8.52" />
+        <label>Longitude</label>
+        <input id="init-lng" type="number" value="76.93" />
+        <label>Timestamp (ISO)</label>
+        <input id="init-ts" value="2025-12-11T09:30:00Z" />
+        <button onclick="initiate()">Submit Txn</button>
+        <div class="testcase">Test case: {"account_id":"acct001","profile_id":"p1","merchant_name":"Pizza Hut","amount":350,"lat":8.52,"lng":76.93,"timestamp":"2025-12-11T09:30:00Z"}</div>
+        <div id="init-result" class="result"></div>
+      </div>
+
+      <!-- Recent Transactions -->
+      <div class="card">
+        <h2>Recent Transactions</h2>
+        <div class="subtitle">GET /transactions/recent</div>
+        <label>Limit</label>
+        <input id="recent-limit" type="number" value="10" />
+        <button onclick="recent()">Fetch Recent</button>
+        <div class="testcase">Test case: GET /transactions/recent?limit=10</div>
+        <div id="recent-result" class="result"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const base = window.location.origin;
+
+    async function post(path, payload) {
+      const res = await fetch(`${base}${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const text = await res.text();
+      try { return { ok: res.ok, json: JSON.parse(text) }; }
+      catch { return { ok: res.ok, json: text }; }
+    }
+
+    async function get(path) {
+      const res = await fetch(`${base}${path}`);
+      const text = await res.text();
+      try { return { ok: res.ok, json: JSON.parse(text) }; }
+      catch { return { ok: res.ok, json: text }; }
+    }
+
+    async function enrich() {
+      const merchant_name = document.getElementById("enrich-merchant").value;
+      const { ok, json } = await post("/transaction/enrich", { merchant_name });
+      document.getElementById("enrich-result").textContent = ok ? JSON.stringify(json, null, 2) : `Error: ${JSON.stringify(json)}`;
+    }
+
+    async function fraudCheck() {
+      const payload = {
+        profile_id: document.getElementById("fraud-profile").value,
+        merchant_name: document.getElementById("fraud-merchant").value,
+        amount: Number(document.getElementById("fraud-amount").value),
+        timestamp: document.getElementById("fraud-ts").value,
+      };
+      const { ok, json } = await post("/fraud/check", payload);
+      document.getElementById("fraud-result").textContent = ok ? JSON.stringify(json, null, 2) : `Error: ${JSON.stringify(json)}`;
+    }
+
+    async function initiate() {
+      const payload = {
+        account_id: document.getElementById("init-acct").value,
+        profile_id: document.getElementById("init-prof").value,
+        merchant_name: document.getElementById("init-merchant").value,
+        amount: Number(document.getElementById("init-amount").value),
+        lat: Number(document.getElementById("init-lat").value),
+        lng: Number(document.getElementById("init-lng").value),
+        timestamp: document.getElementById("init-ts").value,
+      };
+      const { ok, json } = await post("/transaction/initiate", payload);
+      document.getElementById("init-result").textContent = ok ? JSON.stringify(json, null, 2) : `Error: ${JSON.stringify(json)}`;
+    }
+
+    async function recent() {
+      const limit = Number(document.getElementById("recent-limit").value || 10);
+      const { ok, json } = await get(`/transactions/recent?limit=${limit}`);
+      document.getElementById("recent-result").textContent = ok ? JSON.stringify(json, null, 2) : `Error: ${JSON.stringify(json)}`;
+    }
+  </script>
+</body>
+</html>
+
